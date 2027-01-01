@@ -18,7 +18,7 @@ jobs:
             ZIP=$(ls GuhxEngine-source*.zip 2>/dev/null | head -1)
           fi
           if [ -n "$ZIP" ]; then
-            echo "Extraindo: $ZIP"
+            echo "A extrair: $ZIP"
             unzip -qo "$ZIP"
           fi
           if [ -f "baixar_assets.sh" ]; then
@@ -53,8 +53,10 @@ jobs:
 
       - name: Setup Haxelibs
         run: |
+          export HOME=/home/runner
           mkdir -p ~/haxelib
           haxelib setup ~/haxelib
+          haxelib config
           haxelib install hxcpp --quiet
           haxelib install lime 8.1.2 --quiet
           haxelib install openfl 9.3.3 --quiet
@@ -71,12 +73,15 @@ jobs:
           rm -rf ~/haxelib/grig,audio
           git clone https://gitlab.com/haxe-grig/grig.audio.git ~/haxelib/grig,audio
           git -C ~/haxelib/grig,audio checkout cbf91e2180fd2e374924fe74844086aab7891666
-          echo "git" > ~/haxelib/grig,audio/.dev
+          mkdir -p ~/haxelib/grig,audio/git
+          printf "git" > ~/haxelib/grig,audio/.current
           haxelib list
+          haxelib list | grep -i grig || true
 
       - name: Build Android Release
         run: |
           set -o pipefail
+          export HOME=/home/runner
           ls -la
           find . -maxdepth 3 -iname "*mobile*"
 
@@ -86,6 +91,7 @@ jobs:
             mkdir -p mobile
           fi
 
+          haxelib path grig.audio || true
           haxelib run lime config ANDROID_SDK "$ANDROID_HOME"
           haxelib run lime config ANDROID_NDK_ROOT "${{ steps.ndk.outputs.ndk-path }}"
           haxelib run lime config JAVA_HOME "$JAVA_HOME"
