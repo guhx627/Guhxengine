@@ -43,7 +43,7 @@ jobs:
         with:
           ndk-version: r27c
 
-      - name: Accept Android SDK Licenses & Check Tools
+      - name: Accept Android SDK Licenses
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
@@ -78,29 +78,6 @@ jobs:
           printf "git" > ~/haxelib/grig,audio/.current
           haxelib list
 
-      - name: Patch Source Syntax
-        run: |
-          FILE="source/states/StoryMenuState.hx"
-          if [ -f "$FILE" ]; then
-            echo "--- Antes (linhas 250-265) ---"
-            nl -ba "$FILE" | sed -n '250,265p'
-            python3 - <<'PY'
-from pathlib import Path
-p = Path("source/states/StoryMenuState.hx")
-lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
-idx = 257  # linha 258 (0-based)
-if idx < len(lines) and "} else {" in lines[idx]:
-    prev = idx - 1
-    while prev >= 0 and lines[prev].strip() == "":
-        prev -= 1
-    if prev >= 0 and not lines[prev].rstrip().endswith((";", "{", "}", ":")):
-        lines[prev] = lines[prev] + ";"
-        p.write_text("\n".join(lines) + "\n", encoding="utf-8")
-PY
-            echo "--- Depois (linhas 250-265) ---"
-            nl -ba "$FILE" | sed -n '250,265p'
-          fi
-
       - name: Build Android Release
         run: |
           set -o pipefail
@@ -112,6 +89,7 @@ PY
             mkdir -p mobile
           fi
 
+          haxelib path grig.audio || true
           haxelib run lime config ANDROID_SDK "$ANDROID_HOME"
           haxelib run lime config ANDROID_NDK_ROOT "${{ steps.ndk.outputs.ndk-path }}"
           haxelib run lime config JAVA_HOME "$JAVA_HOME"
