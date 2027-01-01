@@ -18,7 +18,7 @@ jobs:
             ZIP=$(ls GuhxEngine-source*.zip 2>/dev/null | head -1)
           fi
           if [ -n "$ZIP" ]; then
-            echo "Extraindo: $ZIP"
+            echo "A extrair: $ZIP"
             unzip -qo "$ZIP"
           fi
           if [ -f "baixar_assets.sh" ]; then
@@ -67,6 +67,7 @@ jobs:
           haxelib set lime 8.1.2
           haxelib set openfl 9.3.3
           haxelib set flixel 5.6.1
+          haxelib set flixel-addons 3.2.2
           haxelib set hxvlc 2.0.1 || true
           haxelib git flxanimate https://github.com/Dot-Stuff/flxanimate 768740a56b26aa0c072720e0d1236b94afe68e3e --skip-dependencies
           haxelib git linc_luajit https://github.com/superpowers04/linc_luajit 1906c4a96f6bb6df66562b3f24c62f4c5bba14a7 --skip-dependencies
@@ -112,6 +113,9 @@ jobs:
             mkdir -p mobile
           fi
 
+          haxelib list | grep -i flixel || true
+          haxelib path flixel-addons || true
+          find "$(haxelib path flixel-addons 2>/dev/null | head -1)" -name "*ActionInput*" 2>/dev/null || true
           haxelib path grig.audio || true
           haxelib run lime config ANDROID_SDK "$ANDROID_HOME"
           haxelib run lime config ANDROID_NDK_ROOT "${{ steps.ndk.outputs.ndk-path }}"
