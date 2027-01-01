@@ -1,0 +1,115 @@
+name: Guhx APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Source & Assets
+        run: |
+          if [ -f "GuhxEngine-source.zip" ]; then
+            unzip -qo GuhxEngine-source.zip
+          fi
+          if [ -f "baixar_assets.sh" ]; then
+            chmod +x baixar_assets.sh
+            sh baixar_assets.sh
+          fi
+
+      - name: Setup Haxe
+        uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: 4.3.4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android NDK r27c
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+
+      - name: Accept Android SDK Licenses & Check Tools
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          if [ -d "$ANDROID_HOME/cmdline-tools/latest/bin" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          fi
+
+      - name: Setup Haxelibs
+        run: |
+          mkdir -p ~/haxelib
+          haxelib setup ~/haxelib
+          haxelib install hxcpp --quiet
+          haxelib install lime 8.1.2 --quiet
+          haxelib install openfl 9.3.3 --quiet
+          haxelib install flixel 5.6.1 --quiet
+          haxelib install flixel-addons 3.2.2 --quiet
+          haxelib install tjson 1.4.0 --quiet
+          haxelib install hscript-iris 1.1.3 --quiet
+          haxelib set lime 8.1.2
+          haxelib set openfl 9.3.3
+          haxelib set flixel 5.6.1
+          haxelib git flxanimate https://github.com/Dot-Stuff/flxanimate 768740a56b26aa0c072720e0d1236b94afe68e3e --skip-dependencies
+          haxelib git linc_luajit https://github.com/superpowers04/linc_luajit 1906c4a96f6bb6df66562b3f24c62f4c5bba14a7 --skip-dependencies
+          haxelib git funkin.vis https://github.com/FunkinCrew/funkVis 22b1ce089dd924f15cdc4632397ef3504d464e90 --skip-dependencies
+          haxelib git grig.audio https://gitlab.com/haxe-grig/grig.audio.git cbf91e2180fd2e374924fe74844086aab7891666 --skip-dependencies
+          haxelib list
+
+      - name: Keystore Cache
+        uses: actions/cache@v4
+        with:
+          path: guhx.keystore
+          key: guhx-keystore-v1
+
+      - name: Build Android Release
+        run: |
+          set -o pipefail
+          haxelib run lime config ANDROID_SDK "$ANDROID_HOME"
+          haxelib run lime config ANDROID_NDK_ROOT "${{ steps.ndk.outputs.ndk-path }}"
+          haxelib run lime config JAVA_HOME "$JAVA_HOME"
+          haxelib run lime config ANDROID_SETUP true
+          haxelib run lime build Project.xml android -release 2>&1 | tee build.log
+
+      - name: Sign APK
+        run: |
+          if [ ! -f guhx.keystore ]; then
+            keytool -genkeypair -keystore guhx.keystore \
+              -storepass guhxguhx -keypass guhxguhx \
+              -alias guhx -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=guhx"
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=$(find export -type f -name '*.apk' ! -name '*aligned*' | head -1)
+          if [ -z "$APK" ]; then
+            echo "Erro: nenhum APK encontrado dentro de export/"
+            exit 1
+          fi
+          echo "APK encontrado: $APK"
+          "$BT/zipalign" -f 4 "$APK" aligned.apk
+          "$BT/apksigner" sign --ks guhx.keystore --ks-pass pass:guhxguhx --out GuhxEngine.apk aligned.apk
+          "$BT/apksigner" verify GuhxEngine.apk
+
+      - name: Upload APK & Keystore
+        uses: actions/upload-artifact@v4
+        with:
+          name: GuhxEngine-apk
+          path: |
+            GuhxEngine.apk
+            guhx.keystore
+
+      - name: Upload Build Log on Failure
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
