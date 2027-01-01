@@ -1,84 +1,3 @@
-name: Guhx APK
-
-on:
-  workflow_dispatch:
-
-jobs:
-  apk:
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Source & Assets
-        run: |
-          if [ -f "GuhxEngine-source.zip" ]; then
-            ZIP="GuhxEngine-source.zip"
-          else
-            ZIP=$(ls GuhxEngine-source*.zip 2>/dev/null | head -1)
-          fi
-          if [ -n "$ZIP" ]; then
-            echo "A extrair: $ZIP"
-            unzip -qo "$ZIP"
-          fi
-          if [ -f "baixar_assets.sh" ]; then
-            chmod +x baixar_assets.sh
-            sh baixar_assets.sh
-          fi
-
-      - name: Setup Haxe
-        uses: krdlab/setup-haxe@v1
-        with:
-          haxe-version: 4.3.4
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Setup Android NDK r27c
-        uses: nttld/setup-ndk@v1
-        id: ndk
-        with:
-          ndk-version: r27c
-
-      - name: Accept Android SDK Licenses
-        run: |
-          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          if [ -d "$ANDROID_HOME/cmdline-tools/latest/bin" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          fi
-
-      - name: Setup Haxelibs
-        run: |
-          export HOME=/home/runner
-          mkdir -p ~/haxelib
-          haxelib setup ~/haxelib
-          haxelib install hxcpp --quiet
-          haxelib install lime 8.1.2 --quiet
-          haxelib install openfl 9.3.3 --quiet
-          haxelib install flixel 5.6.1 --quiet
-          haxelib install flixel-addons 3.2.2 --quiet
-          haxelib install tjson 1.4.0 --quiet
-          haxelib install hscript-iris 1.1.3 --quiet
-          haxelib install hxvlc 2.0.1 --quiet || haxelib git hxvlc https://github.com/MAJigsaw77/hxvlc.git --skip-dependencies
-          haxelib set lime 8.1.2
-          haxelib set openfl 9.3.3
-          haxelib set flixel 5.6.1
-          haxelib set flixel-addons 3.2.2
-          haxelib set hxvlc 2.0.1 || true
-          haxelib git flxanimate https://github.com/Dot-Stuff/flxanimate 768740a56b26aa0c072720e0d1236b94afe68e3e --skip-dependencies
-          haxelib git linc_luajit https://github.com/superpowers04/linc_luajit 1906c4a96f6bb6df66562b3f24c62f4c5bba14a7 --skip-dependencies
-          haxelib git funkin.vis https://github.com/FunkinCrew/funkVis 22b1ce089dd924f15cdc4632397ef3504d464e90 --skip-dependencies
-          rm -rf ~/haxelib/grig,audio
-          git clone https://gitlab.com/haxe-grig/grig.audio.git ~/haxelib/grig,audio
-          git -C ~/haxelib/grig,audio checkout cbf91e2180fd2e374924fe74844086aab7891666
-          mkdir -p ~/haxelib/grig,audio/git
-          printf "git" > ~/haxelib/grig,audio/.current
-          haxelib list
-
       - name: Patch Sources
         run: |
           FILE="source/states/StoryMenuState.hx"
@@ -108,53 +27,26 @@ jobs:
           from pathlib import Path
           p = Path("source/backend/Controls.hx")
           txt = p.read_text(encoding="utf-8", errors="ignore")
-          imp = "import flixel.input.actions.FlxActionInput;"
-          if "FlxActionInput" in txt and imp not in txt:
+          imports = [
+              "import flixel.input.actions.FlxActionInput;",
+              "import flixel.input.actions.FlxActionDigital;",
+              "import flixel.input.actions.FlxInputState;",
+          ]
+          missing = [imp for imp in imports if imp not in txt]
+          if missing:
+              block = "\n".join(missing) + "\n"
               if "import flixel.input.actions." in txt:
-                  txt = txt.replace("import flixel.input.actions.", imp + "\nimport flixel.input.actions.", 1)
+                  txt = txt.replace("import flixel.input.actions.", block + "import flixel.input.actions.", 1)
               elif "package " in txt:
                   lines = txt.splitlines(True)
                   for i, line in enumerate(lines):
                       if line.strip().startswith("package "):
-                          lines.insert(i + 1, "\n" + imp + "\n")
+                          lines.insert(i + 1, "\n" + block)
                           txt = "".join(lines)
                           break
               else:
-                  txt = imp + "\n" + txt
+                  txt = block + txt
               p.write_text(txt, encoding="utf-8")
           EOF
-            grep -n "FlxActionInput" "$CONTROLS" || true
+            grep -n "flixel\.input\.actions\." "$CONTROLS" || true
           fi
-
-      - name: Build Android Release
-        run: |
-          set -o pipefail
-          export HOME=/home/runner
-
-          if [ ! -d "mobile" ] && [ -d "assets/mobile" ]; then
-            ln -s assets/mobile mobile
-          elif [ ! -d "mobile" ]; then
-            mkdir -p mobile
-          fi
-
-          haxelib list | grep -i flixel || true
-          haxelib path flixel-addons || true
-          haxelib path grig.audio || true
-          haxelib run lime config ANDROID_SDK "$ANDROID_HOME"
-          haxelib run lime config ANDROID_NDK_ROOT "${{ steps.ndk.outputs.ndk-path }}"
-          haxelib run lime config JAVA_HOME "$JAVA_HOME"
-          haxelib run lime config ANDROID_SETUP true
-          haxelib run lime build Project.xml android -release 2>&1 | tee build.log
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: GuhxEngine-apk
-          path: export/**/*.apk
-
-      - name: Upload Build Log on Failure
-        uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: build-log
-          path: build.log
