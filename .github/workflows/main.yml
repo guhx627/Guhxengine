@@ -78,6 +78,29 @@ jobs:
           printf "git" > ~/haxelib/grig,audio/.current
           haxelib list
 
+      - name: Patch StoryMenuState
+        run: |
+          FILE="source/states/StoryMenuState.hx"
+          if [ -f "$FILE" ]; then
+            echo "--- Antes (250-265) ---"
+            nl -ba "$FILE" | sed -n '250,265p'
+            python3 - <<'EOF'
+          from pathlib import Path
+          p = Path("source/states/StoryMenuState.hx")
+          lines = p.read_text(encoding="utf-8", errors="ignore").splitlines()
+          idx = 257
+          if idx < len(lines) and "} else {" in lines[idx]:
+              prev = idx - 1
+              while prev >= 0 and lines[prev].strip() == "":
+                  prev -= 1
+              if prev >= 0 and not lines[prev].rstrip().endswith((";", "{", "}", ":")):
+                  lines[prev] = lines[prev] + ";"
+                  p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          EOF
+            echo "--- Depois (250-265) ---"
+            nl -ba "$FILE" | sed -n '250,265p'
+          fi
+
       - name: Build Android Release
         run: |
           set -o pipefail
