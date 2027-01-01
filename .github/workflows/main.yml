@@ -79,11 +79,11 @@ jobs:
           printf "git" > ~/haxelib/grig,audio/.current
           haxelib list
 
-      - name: Patch StoryMenuState
+      - name: Patch Sources
         run: |
           FILE="source/states/StoryMenuState.hx"
           if [ -f "$FILE" ]; then
-            echo "--- Antes (250-265) ---"
+            echo "--- StoryMenuState antes (250-265) ---"
             nl -ba "$FILE" | sed -n '250,265p'
             python3 - <<'EOF'
           from pathlib import Path
@@ -98,8 +98,32 @@ jobs:
                   lines[prev] = lines[prev] + ";"
                   p.write_text("\n".join(lines) + "\n", encoding="utf-8")
           EOF
-            echo "--- Depois (250-265) ---"
+            echo "--- StoryMenuState depois (250-265) ---"
             nl -ba "$FILE" | sed -n '250,265p'
+          fi
+
+          CONTROLS="source/backend/Controls.hx"
+          if [ -f "$CONTROLS" ]; then
+            python3 - <<'EOF'
+          from pathlib import Path
+          p = Path("source/backend/Controls.hx")
+          txt = p.read_text(encoding="utf-8", errors="ignore")
+          imp = "import flixel.input.actions.FlxActionInput;"
+          if "FlxActionInput" in txt and imp not in txt:
+              if "import flixel.input.actions." in txt:
+                  txt = txt.replace("import flixel.input.actions.", imp + "\nimport flixel.input.actions.", 1)
+              elif "package " in txt:
+                  lines = txt.splitlines(True)
+                  for i, line in enumerate(lines):
+                      if line.strip().startswith("package "):
+                          lines.insert(i + 1, "\n" + imp + "\n")
+                          txt = "".join(lines)
+                          break
+              else:
+                  txt = imp + "\n" + txt
+              p.write_text(txt, encoding="utf-8")
+          EOF
+            grep -n "FlxActionInput" "$CONTROLS" || true
           fi
 
       - name: Build Android Release
@@ -115,7 +139,6 @@ jobs:
 
           haxelib list | grep -i flixel || true
           haxelib path flixel-addons || true
-          find "$(haxelib path flixel-addons 2>/dev/null | head -1)" -name "*ActionInput*" 2>/dev/null || true
           haxelib path grig.audio || true
           haxelib run lime config ANDROID_SDK "$ANDROID_HOME"
           haxelib run lime config ANDROID_NDK_ROOT "${{ steps.ndk.outputs.ndk-path }}"
